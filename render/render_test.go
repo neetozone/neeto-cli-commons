@@ -190,7 +190,7 @@ func TestBinSetupNamesTheRepository(t *testing.T) {
 func TestNeetociUsesVerifyAndTheReleaseShim(t *testing.T) {
 	p := product(t, "commons_version: 1.4.0\n")
 	verify := render1(t, p, "neetoci/verify.yml")
-	if !strings.Contains(verify, "export GOTOOLCHAIN=go1.27.3") {
+	if !strings.Contains(verify, "export GOTOOLCHAIN=go1.27.5") {
 		t.Error("verify.yml does not derive the Go toolchain from .GoVersion")
 	}
 	if !strings.Contains(verify, "neeto-cli-sync --check") {
