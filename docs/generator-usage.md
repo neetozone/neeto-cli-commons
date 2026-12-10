@@ -84,7 +84,7 @@ s3_bucket: neeto-downloads
 s3_path_prefix: cli/NeetoForm
 
 # Tooling
-go_version: 1.27.3
+go_version: 1.27.5
 
 # Post-gen
 run_tidy: true
