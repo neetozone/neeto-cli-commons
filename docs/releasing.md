@@ -63,7 +63,14 @@ tag has already been pushed.
 bash .scripts/bump.sh v1.4.0
 ```
 
-Needs `GITHUB_TOKEN` in the environment, and `git`, `go` and `gh` on PATH.
+Run it from the commons checkout with `git`, `go`, `gh`, `curl`, `jq` and
+`openssl` on PATH. Provide `GITHUB_BOT_APP_ID`, `GITHUB_BOT_INSTALLATION_ID`
+and `GITHUB_BOT_PRIVATE_KEY` for the `neeto-automation-bot` App, and
+`GITHUB_ACCESS_TOKEN` as `x-access-token:<token>` with read access to
+`neeto-cli-commons` for Go module downloads. The script mints a token scoped
+to each product before cloning it, then mints a fresh token before pushing the
+branch and opening the pull request. A mint failure marks that repo as failed
+and the script continues with the next repo.
 
 ## The generator binary
 

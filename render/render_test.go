@@ -89,6 +89,8 @@ func TestGoreleaserTargetsMainVersionVars(t *testing.T) {
 		"-X main.date={{.Date}}",
 		"owner: neetozone",
 		"name: homebrew-tap",
+		"skip_upload: true",
+		"project_name: neeto-cal-cli",
 		"description: \"NeetoCal CLI\"",
 		"bin.install \"neetocal\"",
 		"directory: \"cli/NeetoCal/v{{ .Version }}\"",
@@ -201,42 +203,68 @@ func TestNeetociUsesVerifyAndTheReleaseShim(t *testing.T) {
 	}
 
 	release := render1(t, p, "neetoci/release.yml")
-	if !strings.Contains(release, "neeto-cli-commons/v1.4.0/assets/release.sh") {
-		t.Error("release.yml does not pin the commons version it fetches")
-	}
-	if !strings.Contains(release, render.ReleaseScriptSHA256()) {
-		t.Error("release.yml does not carry the release script digest")
+	for _, name := range []string{"release.sh", "mint_github_app_token.sh"} {
+		want := "https://api.github.com/repos/neetozone/neeto-cli-commons/contents/assets/" + name + "?ref=v1.4.0"
+		if !strings.Contains(release, want) {
+			t.Errorf("release.yml does not fetch %s at the pinned commons version", name)
+		}
 	}
 	if strings.Contains(release, ".scripts/release.sh") {
 		t.Error("release.yml still runs a per-repo release script")
 	}
-	if !strings.Contains(release, `-H "Authorization: token ${GITHUB_TOKEN}"`) {
-		t.Error("release.yml fetches the release script without a token; neeto-cli-commons is private, so raw.githubusercontent.com answers 404")
+	for _, header := range []string{`Authorization: Bearer ${GITHUB_ACCESS_TOKEN#x-access-token:}`, `Accept: application/vnd.github.raw+json`} {
+		if strings.Count(release, header) != 2 {
+			t.Errorf("release.yml must fetch both scripts with %q", header)
+		}
+	}
+	if !strings.Contains(verify, "${GITHUB_ACCESS_TOKEN}") {
+		t.Error("verify.yml does not use the NeetoCI token")
+	}
+	for _, banned := range []string{"GITHUB_BOT_", "mint_github_app_token.sh"} {
+		if strings.Contains(verify, banned) {
+			t.Errorf("verify.yml must not reference %q", banned)
+		}
+	}
+	for name, body := range map[string]string{"verify.yml": verify, "release.yml": release} {
+		if strings.Contains(body, "${GITHUB_TOKEN}") {
+			t.Errorf("%s still uses the personal token", name)
+		}
 	}
 }
 
 func TestCommonsRefFallsBackToMain(t *testing.T) {
 	body := render1(t, product(t, ""), "neetoci/release.yml")
-	if !strings.Contains(body, "neeto-cli-commons/main/assets/release.sh") {
+	if !strings.Contains(body, "/contents/assets/release.sh?ref=main") {
 		t.Error("release.yml does not fall back to main when no commons_version is set")
 	}
 }
 
-func TestReleaseScriptDigestMatchesSidecar(t *testing.T) {
-	sidecar, err := os.ReadFile("../assets/release.sh.sha256")
-	if err != nil {
-		t.Fatalf("read sidecar: %v", err)
-	}
-	want := strings.Fields(string(sidecar))
-	if len(want) < 2 || want[1] != "release.sh" {
-		t.Fatalf("sidecar is not a sha256sum line: %q", string(sidecar))
-	}
-	if want[0] != render.ReleaseScriptSHA256() {
-		t.Errorf("assets/release.sh.sha256 is stale: %s, want %s", want[0], render.ReleaseScriptSHA256())
-	}
-	sum := sha256.Sum256(render.ReleaseScript())
-	if hex.EncodeToString(sum[:]) != render.ReleaseScriptSHA256() {
-		t.Error("ReleaseScriptSHA256 does not digest ReleaseScript")
+func TestScriptDigestsMatchSidecars(t *testing.T) {
+	p := product(t, "")
+	release := render1(t, p, "neetoci/release.yml")
+	for name, dest := range map[string]string{
+		"release.sh":               "/tmp/neeto-cli-release.sh",
+		"mint_github_app_token.sh": "/tmp/mint_github_app_token.sh",
+	} {
+		t.Run(name, func(t *testing.T) {
+			sidecar, err := os.ReadFile("../assets/" + name + ".sha256")
+			if err != nil {
+				t.Fatalf("read sidecar: %v", err)
+			}
+			want := strings.Fields(string(sidecar))
+			if len(want) != 2 || want[1] != name {
+				t.Fatalf("sidecar is not a sha256sum line: %q", sidecar)
+			}
+			sum := sha256.Sum256([]byte(render1(t, p, name)))
+			if got := hex.EncodeToString(sum[:]); got != want[0] {
+				t.Errorf("%s.sha256 is stale: %s, want %s", name, want[0], got)
+			}
+			check := `echo "` + want[0] + `  ` + dest + `" | sha256sum -c -`
+			i, run := strings.Index(release, check), strings.Index(release, "bash /tmp/neeto-cli-release.sh")
+			if i < 0 || run < i {
+				t.Errorf("release.yml does not check %s's digest before running the release script", name)
+			}
+		})
 	}
 }
 
@@ -346,6 +374,8 @@ func TestShellEnvQuotesEveryValue(t *testing.T) {
 	for _, want := range []string{
 		"BINARY_NAME='neetocal'",
 		"REPO_NAME='neeto-cal-cli'",
+		"TAP_OWNER='neetozone'",
+		"TAP_REPO='homebrew-tap'",
 		"S3_BUCKET='neeto-downloads'",
 		"S3_BASE='s3://neeto-downloads/cli/NeetoCal'",
 		"S3_HTTPS_BASE='https://neeto-downloads.s3.amazonaws.com/cli/NeetoCal'",
@@ -373,7 +403,7 @@ func TestNamesCoverEverySection(t *testing.T) {
 			t.Errorf("Names is missing readme-sections/%s", s)
 		}
 	}
-	for _, n := range []string{"skill-frontmatter", "release.sh", "goreleaser.yml"} {
+	for _, n := range []string{"skill-frontmatter", "release.sh", "mint_github_app_token.sh", "goreleaser.yml"} {
 		if !index[n] {
 			t.Errorf("Names is missing %s", n)
 		}

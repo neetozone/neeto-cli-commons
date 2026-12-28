@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+{ set +x; } 2>/dev/null
+unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 
 COMMONS_VERSION="${1:-}"
 COMMONS_REPO="github.com/neetozone/neeto-cli-commons/v2"
@@ -17,14 +19,22 @@ for tool in git go gh; do
   fi
 done
 
-if [ -z "${GITHUB_TOKEN:-}" ]; then
-  echo "GITHUB_TOKEN is not set. The product repos are private, so this cannot clone, push or open a pull request without one." >&2
-  exit 1
-fi
-
+: "${GITHUB_ACCESS_TOKEN:?GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons}"
 export GOPRIVATE="github.com/neetozone/*"
-export GH_TOKEN="${GITHUB_TOKEN}"
-git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/.insteadOf"
+export GIT_CONFIG_VALUE_0=https://github.com/neetozone/
+# Only the mint script may see the signing key, not the Go tools and tests.
+export -n GITHUB_BOT_PRIVATE_KEY
+MINT_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../assets" && pwd)/mint_github_app_token.sh"
+
+mint_repo_token() {
+  GITHUB_APP_TOKEN_REPOSITORIES="$1" GITHUB_APP_TOKEN_PERMISSIONS="$2" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print
+}
+
+repo_git() {
+  git -c "url.https://x-access-token:${token}@${repo_url#https://}.insteadOf=${repo_url}" "$@"
+}
 
 PRODUCTS=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' products.txt | grep -v '^$')
 BRANCH="bump-neeto-cli-commons-${COMMONS_VERSION}"
@@ -40,7 +50,14 @@ for repo in $PRODUCTS; do
   echo "=== $repo ==="
   target="$WORKDIR/$repo"
 
-  if ! git clone --quiet "https://github.com/${ORG}/${repo}.git" "$target"; then
+  if ! token=$(mint_repo_token "$repo" contents:read); then
+    echo "$repo: could not mint a GitHub App token" >&2
+    FAILED="$FAILED $repo"
+    continue
+  fi
+
+  repo_url="https://github.com/${ORG}/${repo}.git"
+  if ! repo_git clone --quiet "$repo_url" "$target"; then
     echo "$repo: clone failed" >&2
     FAILED="$FAILED $repo"
     continue
@@ -52,8 +69,8 @@ for repo in $PRODUCTS; do
     cd "$target"
 
     git config core.hooksPath /dev/null
-    git config user.name "NeetoBot"
-    git config user.email "bot@neeto.com"
+    git config user.name "neeto-automation-bot[bot]"
+    git config user.email "329654883+neeto-automation-bot[bot]@users.noreply.github.com"
     git checkout -q -b "$BRANCH"
 
     if [ ! -f .neeto-cli.yml ]; then
@@ -95,7 +112,10 @@ for repo in $PRODUCTS; do
 
     git add -A
     git commit -q -m "Bumped neeto-cli-commons to ${COMMONS_VERSION}"
-    git push -q --force origin "${BRANCH}:${BRANCH}"
+    token=$(mint_repo_token "$repo" contents:write,pull_requests:write)
+    repo_git push -q --force origin "${BRANCH}:${BRANCH}"
+
+    export GH_TOKEN="$token" GITHUB_TOKEN="$token"
 
     existing=$(gh pr list --repo "${ORG}/${repo}" --head "$BRANCH" --state open --json number --jq '.[0].number')
     if [ -n "$existing" ]; then

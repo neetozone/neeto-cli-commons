@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -18,7 +19,10 @@ import (
 
 const markerPrefix = "neeto-cli-commons:"
 
-const releaseScriptAsset = "release.sh"
+const (
+	releaseScriptAsset = "release.sh"
+	mintScriptAsset    = "mint_github_app_token.sh"
+)
 
 type target struct {
 	asset string
@@ -75,8 +79,8 @@ func All(p config.Product) (map[string][]byte, error) {
 }
 
 func File(p config.Product, name string) ([]byte, error) {
-	if name == releaseScriptAsset {
-		return ReleaseScript(), nil
+	if name == releaseScriptAsset || name == mintScriptAsset {
+		return fs.ReadFile(assets.FS, name)
 	}
 
 	raw, err := fs.ReadFile(assets.FS, name+".tmpl")
@@ -113,7 +117,7 @@ func Names() []string {
 	if err != nil {
 		return nil
 	}
-	names = append(names, releaseScriptAsset)
+	names = append(names, releaseScriptAsset, mintScriptAsset)
 	sort.Strings(names)
 	return names
 }
@@ -169,7 +173,11 @@ func MissingSections(existing []byte) []string {
 }
 
 func ReleaseScript() []byte {
-	data, err := fs.ReadFile(assets.FS, releaseScriptAsset)
+	return script(releaseScriptAsset)
+}
+
+func script(name string) []byte {
+	data, err := fs.ReadFile(assets.FS, name)
 	if err != nil {
 		panic(err)
 	}
@@ -177,7 +185,11 @@ func ReleaseScript() []byte {
 }
 
 func ReleaseScriptSHA256() string {
-	sum := sha256.Sum256(ReleaseScript())
+	return scriptSHA256(releaseScriptAsset)
+}
+
+func scriptSHA256(name string) string {
+	sum := sha256.Sum256(script(name))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -190,9 +202,12 @@ func IsExecutable(repoPath string) bool {
 }
 
 func ShellEnv(p config.Product) string {
+	tapOwner, tapRepo := splitTap(p.HomebrewTap)
 	pairs := [][2]string{
 		{"BINARY_NAME", p.BinaryName},
 		{"REPO_NAME", p.RepoName},
+		{"TAP_OWNER", tapOwner},
+		{"TAP_REPO", tapRepo},
 		{"PRETTY_NAME", p.PrettyName},
 		{"S3_BUCKET", p.S3Bucket},
 		{"S3_PREFIX", p.S3PathPrefix},
@@ -225,8 +240,9 @@ func funcs() template.FuncMap {
 			_, repo := splitTap(p.HomebrewTap)
 			return repo
 		},
-		"commonsRawBase":   commonsRawBase,
+		"commonsAssetURL":  commonsAssetURL,
 		"releaseScriptSHA": ReleaseScriptSHA256,
+		"mintScriptSHA":    func() string { return scriptSHA256(mintScriptAsset) },
 	}
 }
 
@@ -243,7 +259,7 @@ func splitTap(tap string) (owner, repo string) {
 
 var bareSemver = regexp.MustCompile(`^\d+\.\d+`)
 
-func commonsRawBase(p config.Product) string {
+func commonsAssetURL(p config.Product, asset string) string {
 	ref := p.CommonsVersion
 	switch {
 	case ref == "":
@@ -251,5 +267,5 @@ func commonsRawBase(p config.Product) string {
 	case bareSemver.MatchString(ref):
 		ref = "v" + ref
 	}
-	return "https://raw.githubusercontent.com/neetozone/neeto-cli-commons/" + ref
+	return "https://api.github.com/repos/neetozone/neeto-cli-commons/contents/assets/" + asset + "?ref=" + url.QueryEscape(ref)
 }
