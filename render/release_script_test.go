@@ -22,12 +22,18 @@ esac`,
 	"gh": `case "$1 $2" in
   "pr list") echo 7 ;;
   "pr view") echo patch ;;
+  "api -X")
+    echo "gh $GH_TOKEN $*" >> "$CALLS"
+    [ "$(grep -c "api -X PUT" "$CALLS")" -gt 1 ] ;;
+  "api "*) echo formula-sha ;;
 esac`,
 	"go": `case "$*" in
-  *--env*) printf '%s\n' REPO_NAME=neeto-cal-cli TAP_REPO=homebrew-tap PRETTY_NAME=NeetoCal BINARY_NAME=neetocal ;;
+  *--env*) printf '%s\n' REPO_NAME=neeto-cal-cli TAP_OWNER=neetozone TAP_REPO=homebrew-tap PRETTY_NAME=NeetoCal BINARY_NAME=neetocal ;;
 esac`,
 	"goreleaser": `echo "goreleaser $*" >> "$CALLS"
-exit 1`,
+mkdir -p dist/homebrew/Formula
+echo formula > dist/homebrew/Formula/neetocal.rb`,
+	"sleep": "",
 	"curl": `case "$*" in
   *access_tokens*homebrew-tap*) echo '{"token":"tap-write"}' ;;
   *access_tokens*'"contents":"write"'*) echo '{"token":"product-write"}' ;;
@@ -91,7 +97,7 @@ func TestReleaseScriptTagsOnlyWithAcceptedTokens(t *testing.T) {
 				"GITHUB_BOT_APP_ID=" + tc.appID, "GITHUB_BOT_INSTALLATION_ID=1", "GITHUB_BOT_PRIVATE_KEY=" + privateKey,
 				"REJECTED_TOKEN=" + tc.rejected,
 			}
-			// The goreleaser stub fails, so even an accepted run stops before the uploads.
+			// The goreleaser stub builds no archives, so even an accepted run stops before the uploads.
 			output, err := cmd.CombinedOutput()
 			if err == nil {
 				t.Fatalf("release.sh succeeded:\n%s", output)
@@ -107,6 +113,18 @@ func TestReleaseScriptTagsOnlyWithAcceptedTokens(t *testing.T) {
 				if got := strings.Contains(string(log), call); got != tc.released {
 					t.Errorf("ran %q = %t, want %t:\n%s", call, got, tc.released, log)
 				}
+			}
+			// The gh stub refuses the first update, as GitHub does when another release pushes first.
+			wantUpdates := 0
+			if tc.released {
+				wantUpdates = 2
+			}
+			update := "gh tap-write api -X PUT repos/neetozone/homebrew-tap/contents/Formula/neetocal.rb"
+			if got := strings.Count(string(log), update); got != wantUpdates {
+				t.Errorf("formula updates = %d, want %d:\n%s", got, wantUpdates, log)
+			}
+			if got := strings.Contains(string(output), "Updated the Homebrew formula."); got != tc.released {
+				t.Errorf("formula updated = %t, want %t:\n%s", got, tc.released, output)
 			}
 		})
 	}

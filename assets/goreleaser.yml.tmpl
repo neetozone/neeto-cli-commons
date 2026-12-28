@@ -1,5 +1,7 @@
 version: 2
 
+project_name: {{.RepoName}}
+
 builds:
   - main: ./cmd/{{.BinaryName}}/
     binary: {{.BinaryName}}
@@ -36,8 +38,8 @@ brews:
     repository:
       owner: {{tapOwner .}}
       name: {{tapRepo .}}
-      token: "{{"{{"}} .Env.TAP_GITHUB_TOKEN }}"
-    commit_msg_template: "Brew formula update for {{"{{"}} .ProjectName }} version {{"{{"}} .Tag }}"
+    # release.sh pushes the formula, since GoReleaser does not retry when another release pushes first.
+    skip_upload: true
     url_template: "https://downloads.neeto.com/{{.S3PathPrefix}}/v{{"{{"}} .Version }}/{{"{{"}} .ArtifactName }}"
     homepage: "https://{{.Domain}}"
     description: "{{.RootShort}}"

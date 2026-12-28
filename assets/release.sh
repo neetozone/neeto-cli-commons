@@ -55,6 +55,26 @@ mint_repo_token() {
   GITHUB_APP_TOKEN_REPOSITORIES="$1" GITHUB_APP_TOKEN_PERMISSIONS="$2" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print
 }
 
+# GitHub refuses the update when another CLI's release pushes to the tap first.
+publish_formula() {
+  local endpoint="repos/${TAP_OWNER}/${TAP_REPO}/contents/Formula/${BINARY_NAME}.rb"
+  local content sha attempt fields
+  content=$(base64 < "dist/homebrew/Formula/${BINARY_NAME}.rb" | tr -d '\n')
+  for attempt in 1 2 3 4 5 6; do
+    fields=(-f "message=Brew formula update for ${REPO_NAME} version v${VERSION}" -f "content=${content}")
+    if sha=$(GH_TOKEN="$TAP_GITHUB_TOKEN" gh api "$endpoint" --jq .sha); then
+      fields+=(-f "sha=${sha}")
+    fi
+    if GH_TOKEN="$TAP_GITHUB_TOKEN" gh api -X PUT "$endpoint" "${fields[@]}" --silent; then
+      echo "Updated the Homebrew formula."
+      return 0
+    fi
+    echo "Homebrew formula update failed (attempt ${attempt} of 6)." >&2
+    sleep $((attempt * 2 + RANDOM % 5))
+  done
+  return 1
+}
+
 GITHUB_TOKEN=$(mint_repo_token "$REPO_NAME" contents:read,pull_requests:read)
 export GITHUB_TOKEN
 PR_NUMBER=$(gh pr list --state merged --base main --limit 50 --json number,mergedAt --jq "sort_by(.mergedAt) | last | .number")
@@ -121,7 +141,6 @@ git config core.hooksPath /dev/null
 
 GITHUB_TOKEN=$(mint_repo_token "$REPO_NAME" contents:write)
 TAP_GITHUB_TOKEN=$(mint_repo_token "$TAP_REPO" contents:write)
-export TAP_GITHUB_TOKEN
 if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
   echo "Tag v${VERSION} already exists. Skipping tag creation."
 else
@@ -149,6 +168,7 @@ echo "Running goreleaser release..."
 echo "The blobs pipe uploads the versioned artifacts before the Homebrew formula"
 echo "is written, so the formula never points at objects that are not there yet."
 goreleaser release --clean --config "${RENDER_DIR}/.goreleaser.yml"
+publish_formula
 unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 echo "GoReleaser release complete."
 

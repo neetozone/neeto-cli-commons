@@ -89,6 +89,8 @@ func TestGoreleaserTargetsMainVersionVars(t *testing.T) {
 		"-X main.date={{.Date}}",
 		"owner: neetozone",
 		"name: homebrew-tap",
+		"skip_upload: true",
+		"project_name: neeto-cal-cli",
 		"description: \"NeetoCal CLI\"",
 		"bin.install \"neetocal\"",
 		"directory: \"cli/NeetoCal/v{{ .Version }}\"",
@@ -372,6 +374,7 @@ func TestShellEnvQuotesEveryValue(t *testing.T) {
 	for _, want := range []string{
 		"BINARY_NAME='neetocal'",
 		"REPO_NAME='neeto-cal-cli'",
+		"TAP_OWNER='neetozone'",
 		"TAP_REPO='homebrew-tap'",
 		"S3_BUCKET='neeto-downloads'",
 		"S3_BASE='s3://neeto-downloads/cli/NeetoCal'",
