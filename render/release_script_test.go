@@ -24,8 +24,8 @@ esac`,
   "pr view") echo patch ;;
   "api -X")
     echo "gh $GH_TOKEN $*" >> "$CALLS"
-    [ "$(grep -c "api -X PUT" "$CALLS")" -gt 1 ] ;;
-  "api "*) echo formula-sha ;;
+    [[ "$*" == *"sha=sha-1 "* ]] ;;
+  "api "*) echo "sha-$(grep -c "api -X PUT" "$CALLS")" ;;
 esac`,
 	"go": `case "$*" in
   *--env*) printf '%s\n' REPO_NAME=neeto-cal-cli TAP_OWNER=neetozone TAP_REPO=homebrew-tap PRETTY_NAME=NeetoCal BINARY_NAME=neetocal ;;
@@ -114,7 +114,7 @@ func TestReleaseScriptTagsOnlyWithAcceptedTokens(t *testing.T) {
 					t.Errorf("ran %q = %t, want %t:\n%s", call, got, tc.released, log)
 				}
 			}
-			// The gh stub refuses the first update, as GitHub does when another release pushes first.
+			// The gh stub refuses the first update and then wants the new sha, as GitHub does when another release pushes first.
 			wantUpdates := 0
 			if tc.released {
 				wantUpdates = 2
