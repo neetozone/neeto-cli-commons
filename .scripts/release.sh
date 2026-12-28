@@ -114,7 +114,7 @@ if [ "$VERSION_LABEL" = "major" ]; then
   echo "updated to match. Do that first, then run .scripts/bump.sh v${VERSION} by hand."
 else
   echo "Opening the version-bump pull requests on every product CLI..."
-  GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash .scripts/bump.sh "v${VERSION}"
+  GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash .scripts/bump.sh "v${VERSION}" || RELEASE_STATUS=1
 fi
 
 refresh_github_token contents:read,pull_requests:write
