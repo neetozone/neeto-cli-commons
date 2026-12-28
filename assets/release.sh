@@ -45,23 +45,18 @@ export -n GITHUB_BOT_PRIVATE_KEY
 
 PRODUCT_ENV=$(go run "$SYNC_PKG" --config "$CONFIG_FILE" --env)
 eval "$PRODUCT_ENV"
-if [[ ! "$REPO_NAME" =~ ^[a-zA-Z0-9._-]+$ ]]; then
-  echo "Invalid repo_name in $CONFIG_FILE" >&2
-  exit 1
-fi
 MINT_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/mint_github_app_token.sh"
 
-refresh_product_token() {
-  GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$REPO_NAME" GITHUB_APP_TOKEN_PERMISSIONS="$1" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print) || return 1
-  export GITHUB_TOKEN GH_TOKEN="$GITHUB_TOKEN"
+mint_repo_token() {
+  if [[ ! "$1" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    echo "Invalid repository name in $CONFIG_FILE: $1" >&2
+    return 1
+  fi
+  GITHUB_APP_TOKEN_REPOSITORIES="$1" GITHUB_APP_TOKEN_PERMISSIONS="$2" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print
 }
 
-refresh_tap_token() {
-  TAP_GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$TAP_REPO" GITHUB_APP_TOKEN_PERMISSIONS=contents:write GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print) || return 1
-  export TAP_GITHUB_TOKEN
-}
-
-refresh_product_token contents:read,pull_requests:read
+GITHUB_TOKEN=$(mint_repo_token "$REPO_NAME" contents:read,pull_requests:read)
+export GITHUB_TOKEN
 PR_NUMBER=$(gh pr list --state merged --base main --limit 50 --json number,mergedAt --jq "sort_by(.mergedAt) | last | .number")
 echo "Last merged PR number: $PR_NUMBER"
 
@@ -124,8 +119,9 @@ git config user.name "neeto-automation-bot[bot]"
 git config user.email "329654883+neeto-automation-bot[bot]@users.noreply.github.com"
 git config core.hooksPath /dev/null
 
-refresh_product_token contents:write
-refresh_tap_token
+GITHUB_TOKEN=$(mint_repo_token "$REPO_NAME" contents:write)
+TAP_GITHUB_TOKEN=$(mint_repo_token "$TAP_REPO" contents:write)
+export TAP_GITHUB_TOKEN
 if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
   echo "Tag v${VERSION} already exists. Skipping tag creation."
 else
@@ -208,7 +204,8 @@ printf '%s\n' "$EXISTING" | while read -r key; do
 done
 echo "S3 upload complete."
 
-refresh_product_token contents:read,pull_requests:write
+GITHUB_TOKEN=$(mint_repo_token "$REPO_NAME" contents:read,pull_requests:write)
+export GITHUB_TOKEN
 BUMP_BRANCH="bump-version-to-${VERSION}"
 if [ -n "$(gh pr list --head "$BUMP_BRANCH" --state open --json number --jq '.[].number')" ]; then
   echo "A pull request bumping VERSION to ${VERSION} is already open."
