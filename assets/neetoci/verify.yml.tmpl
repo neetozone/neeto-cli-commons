@@ -31,7 +31,10 @@ commands:
   - neetoci-version go 1.26
   - export GOTOOLCHAIN=go{{.GoVersion}}
   - export GOPRIVATE=github.com/neetozone/*
-  - git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
+  - test -n "${GITHUB_ACCESS_TOKEN}" || (echo "GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons." >&2; exit 1)
+  - export GIT_CONFIG_COUNT=1
+  - export GIT_CONFIG_KEY_0=url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/neeto-cli-commons.insteadOf
+  - export GIT_CONFIG_VALUE_0=https://github.com/neetozone/neeto-cli-commons
   - go mod download
   - go run github.com/neetozone/neeto-cli-commons/v2/cmd/neeto-cli-sync --check
   - gofmt -l . | tee /tmp/fmt_output && test ! -s /tmp/fmt_output

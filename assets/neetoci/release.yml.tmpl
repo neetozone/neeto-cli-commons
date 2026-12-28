@@ -10,8 +10,11 @@ commands:
   - checkout
   - neetoci-version go 1.26
   - export GOTOOLCHAIN=go{{.GoVersion}}
-  - 'curl -fsSL -H "Authorization: token ${GITHUB_TOKEN}" {{commonsRawBase .}}/assets/release.sh -o /tmp/neeto-cli-release.sh'
+  - test -n "${GITHUB_ACCESS_TOKEN}" || (echo "GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons." >&2; exit 1)
+  - 'curl -fsSL -H "Authorization: Bearer ${GITHUB_ACCESS_TOKEN#x-access-token:}" -H "Accept: application/vnd.github.raw+json" "{{commonsAssetURL . "release.sh"}}" -o /tmp/neeto-cli-release.sh'
+  - 'curl -fsSL -H "Authorization: Bearer ${GITHUB_ACCESS_TOKEN#x-access-token:}" -H "Accept: application/vnd.github.raw+json" "{{commonsAssetURL . "mint_github_app_token.sh"}}" -o /tmp/mint_github_app_token.sh'
   - echo "{{releaseScriptSHA}}  /tmp/neeto-cli-release.sh" | sha256sum -c -
+  - echo "{{mintScriptSHA}}  /tmp/mint_github_app_token.sh" | sha256sum -c -
   - bash /tmp/neeto-cli-release.sh
 
 triggers:

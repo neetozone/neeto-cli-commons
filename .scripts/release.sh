@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+{ set +x; } 2>/dev/null
+unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 
 LAST_COMMIT_MSG=$(git log -1 --format="%s")
 if echo "$LAST_COMMIT_MSG" | grep -q "^Bump version to "; then
@@ -25,6 +27,19 @@ for tool in git go gh goreleaser; do
   fi
 done
 
+: "${GITHUB_ACCESS_TOKEN:?GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons}"
+export GOPRIVATE="github.com/neetozone/*"
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/neeto-cli-commons.insteadOf"
+export GIT_CONFIG_VALUE_0=https://github.com/neetozone/neeto-cli-commons
+MINT_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/../assets/mint_github_app_token.sh"
+
+refresh_github_token() {
+  GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES=neeto-cli-commons GITHUB_APP_TOKEN_PERMISSIONS=contents:write,pull_requests:write bash "$MINT_SCRIPT" --print) || return 1
+  export GITHUB_TOKEN GH_TOKEN="$GITHUB_TOKEN"
+}
+
+refresh_github_token
 PR_NUMBER=$(gh pr list --state merged --base main --limit 50 --json number,mergedAt --jq "sort_by(.mergedAt) | last | .number")
 if [ -z "$PR_NUMBER" ]; then
   echo "No merged PR found. Skipping release."
@@ -64,13 +79,14 @@ echo "Releasing v${VERSION} (bumped from ${CURRENT_VERSION} via the ${VERSION_LA
 
 git config core.hooksPath /dev/null
 
-git config user.name "NeetoBot"
-git config user.email "bot@neeto.com"
+git config user.name "neeto-automation-bot[bot]"
+git config user.email "329654883+neeto-automation-bot[bot]@users.noreply.github.com"
 
 git fetch origin main
 git checkout main
 git pull --ff-only origin main
 
+refresh_github_token
 if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
   echo "Tag v${VERSION} already exists. Skipping tag creation."
 else
@@ -83,6 +99,7 @@ RELEASE_STATUS=0
 
 echo "Publishing the neeto-cli-gen binaries for v${VERSION}..."
 export GORELEASER_CURRENT_TAG="v${VERSION}"
+refresh_github_token
 if ! goreleaser release --clean; then
   echo "goreleaser failed. The tag is already pushed, so the product roll-out and the version bump pull request below still run; re-run goreleaser against v${VERSION} once the cause is fixed." >&2
   RELEASE_STATUS=1
@@ -99,6 +116,7 @@ else
   bash .scripts/bump.sh "v${VERSION}"
 fi
 
+refresh_github_token
 BUMP_BRANCH="bump-version-to-${VERSION}"
 if [ -n "$(gh pr list --head "$BUMP_BRANCH" --state open --json number --jq '.[].number')" ]; then
   echo "A pull request bumping VERSION to ${VERSION} is already open."

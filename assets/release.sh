@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+{ set +x; } 2>/dev/null
+unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 
 CONFIG_FILE="${NEETO_CLI_CONFIG:-.neeto-cli.yml}"
 SYNC_PKG="github.com/neetozone/neeto-cli-commons/v2/cmd/neeto-cli-sync"
@@ -33,6 +35,31 @@ if [ ! -f "$CONFIG_FILE" ]; then
   exit 1
 fi
 
+: "${GITHUB_ACCESS_TOKEN:?GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons}"
+export GOPRIVATE="github.com/neetozone/*"
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/neeto-cli-commons.insteadOf"
+export GIT_CONFIG_VALUE_0=https://github.com/neetozone/neeto-cli-commons
+
+PRODUCT_ENV=$(go run "$SYNC_PKG" --config "$CONFIG_FILE" --env)
+eval "$PRODUCT_ENV"
+if [[ ! "$REPO_NAME" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+  echo "Invalid repo_name in $CONFIG_FILE" >&2
+  exit 1
+fi
+MINT_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/mint_github_app_token.sh"
+
+refresh_product_token() {
+  GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$REPO_NAME" GITHUB_APP_TOKEN_PERMISSIONS=contents:write,pull_requests:write bash "$MINT_SCRIPT" --print) || return 1
+  export GITHUB_TOKEN GH_TOKEN="$GITHUB_TOKEN"
+}
+
+refresh_tap_token() {
+  TAP_GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES=homebrew-tap GITHUB_APP_TOKEN_PERMISSIONS=contents:write bash "$MINT_SCRIPT" --print) || return 1
+  export TAP_GITHUB_TOKEN
+}
+
+refresh_product_token
 PR_NUMBER=$(gh pr list --state merged --base main --limit 50 --json number,mergedAt --jq "sort_by(.mergedAt) | last | .number")
 echo "Last merged PR number: $PR_NUMBER"
 
@@ -83,15 +110,6 @@ esac
 VERSION="${MAJOR}.${MINOR}.${PATCH}"
 echo "Releasing version: $VERSION (bumped from $CURRENT_VERSION via $VERSION_LABEL label)"
 
-# neeto-cli-commons is a private module, so the toolchain cannot fetch it
-# without both of these.
-export GOPRIVATE="github.com/neetozone/*"
-if [ -n "${GITHUB_TOKEN:-}" ]; then
-  git config --global url."https://x-access-token:${GITHUB_TOKEN}@github.com/".insteadOf "https://github.com/"
-fi
-
-PRODUCT_ENV=$(go run "$SYNC_PKG" --config "$CONFIG_FILE" --env)
-eval "$PRODUCT_ENV"
 echo "Releasing ${PRETTY_NAME} (${BINARY_NAME}) from ${REPO_NAME}"
 
 RENDER_DIR=$(mktemp -d)
@@ -100,10 +118,13 @@ trap 'rm -rf "$RENDER_DIR"' EXIT INT TERM
 echo "Rendering release assets from neeto-cli-commons..."
 go run "$SYNC_PKG" --config "$CONFIG_FILE" --out "$RENDER_DIR"
 
-git config user.name "NeetoBot"
-git config user.email "bot@neeto.com"
+git config user.name "neeto-automation-bot[bot]"
+git config user.email "329654883+neeto-automation-bot[bot]@users.noreply.github.com"
 git config core.hooksPath /dev/null
 
+refresh_product_token
+refresh_tap_token
+unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
   echo "Tag v${VERSION} already exists. Skipping tag creation."
 else
@@ -114,7 +135,6 @@ else
 fi
 
 export GORELEASER_CURRENT_TAG="v${VERSION}"
-export TAP_GITHUB_TOKEN="${TAP_GITHUB_TOKEN:-${GITHUB_TOKEN:-}}"
 
 if [ -z "${AWS_REGION:-}" ]; then
   BUCKET_REGION=$(aws s3api get-bucket-location --bucket "$S3_BUCKET" --query 'LocationConstraint' --output text 2>/dev/null || true)
@@ -131,7 +151,10 @@ goreleaser --version || true
 echo "Running goreleaser release..."
 echo "The blobs pipe uploads the versioned artifacts before the Homebrew formula"
 echo "is written, so the formula never points at objects that are not there yet."
+refresh_product_token
+refresh_tap_token
 goreleaser release --clean --config "${RENDER_DIR}/.goreleaser.yml"
+unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 echo "GoReleaser release complete."
 
 echo "Preparing installer archives and SHA256SUMS..."
@@ -186,6 +209,7 @@ printf '%s\n' "$EXISTING" | while read -r key; do
 done
 echo "S3 upload complete."
 
+refresh_product_token
 BUMP_BRANCH="bump-version-to-${VERSION}"
 if [ -n "$(gh pr list --head "$BUMP_BRANCH" --state open --json number --jq '.[].number')" ]; then
   echo "A pull request bumping VERSION to ${VERSION} is already open."

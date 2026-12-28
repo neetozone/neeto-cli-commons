@@ -7,17 +7,18 @@ import (
 	"github.com/neetozone/neeto-cli-commons/v2/config"
 )
 
-func TestCommonsRawBase_RefKinds(t *testing.T) {
+func TestCommonsAssetURL_RefKinds(t *testing.T) {
 	cases := map[string]string{
-		"":       "main",
-		"main":   "main",
-		"1.2.0":  "v1.2.0",
-		"v1.2.0": "v1.2.0",
+		"":              "main",
+		"main":          "main",
+		"1.2.0":         "v1.2.0",
+		"v1.2.0":        "v1.2.0",
+		"topic/scripts": "topic%2Fscripts",
 	}
 	for in, want := range cases {
-		got := commonsRawBase(config.Product{CommonsVersion: in})
-		if !strings.HasSuffix(got, "/"+want) {
-			t.Errorf("CommonsVersion %q -> %q, want it to end in /%s", in, got, want)
+		got := commonsAssetURL(config.Product{CommonsVersion: in}, releaseScriptAsset)
+		if !strings.HasSuffix(got, "?ref="+want) {
+			t.Errorf("CommonsVersion %q -> %q, want it to end in ?ref=%s", in, got, want)
 		}
 	}
 }

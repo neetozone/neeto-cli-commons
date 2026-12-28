@@ -125,18 +125,17 @@ Once `.neetoci/` is on `main`, NeetoCI picks the repo up on its own — the firs
 pull request gets a `ci/neeto-ci/pull_request/default` check without any
 dashboard registration.
 
-Releases need credentials that the generator cannot provision. Open an
-existing CLI project in the NeetoCI dashboard — `neeto-desk-cli` or
-`neeto-cal-cli` — and copy its environment variables across:
+NeetoCI supplies `GITHUB_ACCESS_TOKEN` for private downloads and Git pushes
+through the checkout's `origin`. The release job uses these variables:
 
 | Variable | Used for |
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | uploading archives and installers to `s3://neeto-downloads/cli/<PrettyName>/` |
-| `GITHUB_TOKEN` | creating the GitHub release via goreleaser, and pushing the formula to `neetozone/homebrew-tap` |
+| `GITHUB_BOT_APP_ID`, `GITHUB_BOT_INSTALLATION_ID`, `GITHUB_BOT_PRIVATE_KEY` | minting short-lived GitHub App tokens for the product repo and `neetozone/homebrew-tap` |
 
-Set these **before** merging anything with a version label. A merge without
-them still tags and pushes `v<version>`, then fails at goreleaser, leaving a
-tag with no release behind it.
+Set up AWS access and confirm the `neeto-automation-bot` App installation can
+access the product repo and tap **before** merging anything with a version label.
+The release waits for both App tokens before pushing the tag.
 
 ## 7. Add the product commands
 
