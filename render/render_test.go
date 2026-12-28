@@ -372,6 +372,7 @@ func TestShellEnvQuotesEveryValue(t *testing.T) {
 	for _, want := range []string{
 		"BINARY_NAME='neetocal'",
 		"REPO_NAME='neeto-cal-cli'",
+		"TAP_REPO='homebrew-tap'",
 		"S3_BUCKET='neeto-downloads'",
 		"S3_BASE='s3://neeto-downloads/cli/NeetoCal'",
 		"S3_HTTPS_BASE='https://neeto-downloads.s3.amazonaws.com/cli/NeetoCal'",

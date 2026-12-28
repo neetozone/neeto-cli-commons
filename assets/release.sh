@@ -38,8 +38,10 @@ fi
 : "${GITHUB_ACCESS_TOKEN:?GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons}"
 export GOPRIVATE="github.com/neetozone/*"
 export GIT_CONFIG_COUNT=1
-export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/neeto-cli-commons.insteadOf"
-export GIT_CONFIG_VALUE_0=https://github.com/neetozone/neeto-cli-commons
+export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/.insteadOf"
+export GIT_CONFIG_VALUE_0=https://github.com/neetozone/
+# Only the mint script may see the signing key, not the Go tools and tests.
+export -n GITHUB_BOT_PRIVATE_KEY
 
 PRODUCT_ENV=$(go run "$SYNC_PKG" --config "$CONFIG_FILE" --env)
 eval "$PRODUCT_ENV"
@@ -50,16 +52,16 @@ fi
 MINT_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/mint_github_app_token.sh"
 
 refresh_product_token() {
-  GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$REPO_NAME" GITHUB_APP_TOKEN_PERMISSIONS=contents:write,pull_requests:write bash "$MINT_SCRIPT" --print) || return 1
+  GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$REPO_NAME" GITHUB_APP_TOKEN_PERMISSIONS="$1" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print) || return 1
   export GITHUB_TOKEN GH_TOKEN="$GITHUB_TOKEN"
 }
 
 refresh_tap_token() {
-  TAP_GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES=homebrew-tap GITHUB_APP_TOKEN_PERMISSIONS=contents:write bash "$MINT_SCRIPT" --print) || return 1
+  TAP_GITHUB_TOKEN=$(GITHUB_APP_TOKEN_REPOSITORIES="$TAP_REPO" GITHUB_APP_TOKEN_PERMISSIONS=contents:write GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print) || return 1
   export TAP_GITHUB_TOKEN
 }
 
-refresh_product_token
+refresh_product_token contents:read,pull_requests:read
 PR_NUMBER=$(gh pr list --state merged --base main --limit 50 --json number,mergedAt --jq "sort_by(.mergedAt) | last | .number")
 echo "Last merged PR number: $PR_NUMBER"
 
@@ -122,9 +124,8 @@ git config user.name "neeto-automation-bot[bot]"
 git config user.email "329654883+neeto-automation-bot[bot]@users.noreply.github.com"
 git config core.hooksPath /dev/null
 
-refresh_product_token
+refresh_product_token contents:write
 refresh_tap_token
-unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
   echo "Tag v${VERSION} already exists. Skipping tag creation."
 else
@@ -151,8 +152,6 @@ goreleaser --version || true
 echo "Running goreleaser release..."
 echo "The blobs pipe uploads the versioned artifacts before the Homebrew formula"
 echo "is written, so the formula never points at objects that are not there yet."
-refresh_product_token
-refresh_tap_token
 goreleaser release --clean --config "${RENDER_DIR}/.goreleaser.yml"
 unset GITHUB_TOKEN GH_TOKEN TAP_GITHUB_TOKEN
 echo "GoReleaser release complete."
@@ -209,7 +208,7 @@ printf '%s\n' "$EXISTING" | while read -r key; do
 done
 echo "S3 upload complete."
 
-refresh_product_token
+refresh_product_token contents:read,pull_requests:write
 BUMP_BRANCH="bump-version-to-${VERSION}"
 if [ -n "$(gh pr list --head "$BUMP_BRANCH" --state open --json number --jq '.[].number')" ]; then
   echo "A pull request bumping VERSION to ${VERSION} is already open."

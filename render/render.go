@@ -202,9 +202,11 @@ func IsExecutable(repoPath string) bool {
 }
 
 func ShellEnv(p config.Product) string {
+	_, tapRepo := splitTap(p.HomebrewTap)
 	pairs := [][2]string{
 		{"BINARY_NAME", p.BinaryName},
 		{"REPO_NAME", p.RepoName},
+		{"TAP_REPO", tapRepo},
 		{"PRETTY_NAME", p.PrettyName},
 		{"S3_BUCKET", p.S3Bucket},
 		{"S3_PREFIX", p.S3PathPrefix},

@@ -22,12 +22,14 @@ done
 : "${GITHUB_ACCESS_TOKEN:?GITHUB_ACCESS_TOKEN is required to fetch neeto-cli-commons}"
 export GOPRIVATE="github.com/neetozone/*"
 export GIT_CONFIG_COUNT=1
-export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/neeto-cli-commons.insteadOf"
-export GIT_CONFIG_VALUE_0=https://github.com/neetozone/neeto-cli-commons
+export GIT_CONFIG_KEY_0="url.https://${GITHUB_ACCESS_TOKEN}@github.com/neetozone/.insteadOf"
+export GIT_CONFIG_VALUE_0=https://github.com/neetozone/
+# Only the mint script may see the signing key, not the Go tools and tests.
+export -n GITHUB_BOT_PRIVATE_KEY
 MINT_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../assets" && pwd)/mint_github_app_token.sh"
 
 mint_repo_token() {
-  GITHUB_APP_TOKEN_REPOSITORIES="$1" GITHUB_APP_TOKEN_PERMISSIONS=contents:write,pull_requests:write bash "$MINT_SCRIPT" --print
+  GITHUB_APP_TOKEN_REPOSITORIES="$1" GITHUB_APP_TOKEN_PERMISSIONS="$2" GITHUB_BOT_PRIVATE_KEY="${GITHUB_BOT_PRIVATE_KEY:-}" bash "$MINT_SCRIPT" --print
 }
 
 repo_git() {
@@ -48,7 +50,7 @@ for repo in $PRODUCTS; do
   echo "=== $repo ==="
   target="$WORKDIR/$repo"
 
-  if ! token=$(mint_repo_token "$repo"); then
+  if ! token=$(mint_repo_token "$repo" contents:read); then
     echo "$repo: could not mint a GitHub App token" >&2
     FAILED="$FAILED $repo"
     continue
@@ -110,7 +112,7 @@ for repo in $PRODUCTS; do
 
     git add -A
     git commit -q -m "Bumped neeto-cli-commons to ${COMMONS_VERSION}"
-    token=$(mint_repo_token "$repo")
+    token=$(mint_repo_token "$repo" contents:write,pull_requests:write)
     repo_git push -q --force origin "${BRANCH}:${BRANCH}"
 
     export GH_TOKEN="$token" GITHUB_TOKEN="$token"
