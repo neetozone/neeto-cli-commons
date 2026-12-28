@@ -73,10 +73,20 @@ func TestReleaseScriptTagsOnlyWithAcceptedTokens(t *testing.T) {
 				}
 			}
 
-			cmd := exec.Command("bash", script)
+			for _, tool := range []string{"jq", "openssl"} {
+				path, err := exec.LookPath(tool)
+				if err != nil {
+					t.Fatalf("the token script needs %s: %v", tool, err)
+				}
+				if err := os.Symlink(path, filepath.Join(dir, tool)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			cmd := exec.Command("/bin/bash", script)
 			cmd.Dir = dir
 			cmd.Env = []string{
-				"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"PATH=" + dir + ":/usr/bin:/bin",
 				"HOME=" + dir, "CALLS=" + calls, "AWS_REGION=us-east-1", "GITHUB_ACCESS_TOKEN=unused",
 				"GITHUB_BOT_APP_ID=" + tc.appID, "GITHUB_BOT_INSTALLATION_ID=1", "GITHUB_BOT_PRIVATE_KEY=" + privateKey,
 				"REJECTED_TOKEN=" + tc.rejected,
